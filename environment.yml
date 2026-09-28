@@ -1,0 +1,11 @@
+name: aberrationcorrection
+channels:
+  - defaults
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - numpy
+      - scipy
+      - matplotlib
+      - "AberrationCorrection[gui,notebooks] @ git+https://github.com/MarKo7s/AberrationCorrection.git@v1.0.0"
