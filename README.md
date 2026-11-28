@@ -1,12 +1,13 @@
 # AberrationCorrection
 
-ModeLab search of Zernike coefficients, and an optional centering step, for a ModMux SLM. The SLM, Zernike engine, and power meter are passed in. This package does not open hardware.
+ModeLab search of Zernike coefficients, and an optional centering step, for a ModMux SLM. SMF uses a power meter; MMF uses DigHolo SNR. Engines are passed in. This package does not open hardware.
 
 ## Package layout
 
 ```
 AberrationCorrection/
-├── optimizer.py         ModMuxAberrationCorrection
+├── optimizer/           SMF + MMF optimizers (smf.py, mmf.py)
+├── backends/            pm abstract + DigHolo SNR wrapper
 ├── ui/                  PySide6 launch panel
 ├── scripts/release.py   git-tag release automation
 ├── pyproject.toml       package metadata + version
@@ -16,7 +17,7 @@ AberrationCorrection/
 ## Canonical imports
 
 ```python
-from AberrationCorrection import ModMuxAberrationCorrection
+from AberrationCorrection import ModMuxAberrationCorrectionSMF
 from AberrationCorrection.ui import OptimizerWidget  # requires the gui extra
 ```
 
@@ -25,7 +26,7 @@ from AberrationCorrection.ui import OptimizerWidget  # requires the gui extra
 ```python
 from zernikes.zernike_catalog import ABERRATION_GROUPS
 
-optimizer = ModMuxAberrationCorrection(
+optimizer = ModMuxAberrationCorrectionSMF(
     slmEgine=slm,
     zernikeEngine=zernike,
     powermeterEngine=powermeter,
@@ -38,7 +39,7 @@ gui = OptimizerWidget(optimizer, keys)
 gui.show()
 ```
 
-`optimize("HV", ["defocus", "coma", "center"])` runs centering, then the selected Zernike groups, then centering again, on H and then V. The panel disables the instrument widgets for the run and restores them when the thread ends.
+`optimize("HV", ["defocus", "coma", "center"])` runs one or more passes of Zernike groups then centering on H and then V (pass count from the widget or `set_opti_passes`). The panel disables the instrument widgets for the run and restores them when the thread ends.
 
 ## GUI
 
@@ -51,7 +52,7 @@ gui.show()
 ### From GitHub (tagged release)
 
 ```bash
-pip install "AberrationCorrection[gui] @ git+https://github.com/MarKo7s/AberrationCorrection.git@v1.0.0"
+pip install "AberrationCorrection[gui] @ git+https://github.com/MarKo7s/AberrationCorrection.git@v1.1.0"
 ```
 
 That install also pulls the pinned engines: `slm` v0.3.0, `zernikes` v1.1.0, `powermeters` v0.2.0, and `cameras` v0.2.1.

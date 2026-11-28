@@ -1,40 +1,20 @@
-from pathlib import Path
-import logging
-
 from pylab import *
 from scipy.optimize import minimize, Bounds
 import time
 from threading import Thread
 
-_LOG_PATH = Path(__file__).resolve().parent / "aberration_optimization.log"
+from ._common import OptimStop, _format_log_value, _logger
 
 
-def _build_logger():
-    """File logger for one optimization run. Attach the handler only once."""
-    logger = logging.getLogger("aberration_optimization")
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
-    if not logger.handlers:
-        handler = logging.FileHandler(_LOG_PATH, encoding="utf-8")
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-        logger.addHandler(handler)
-    return logger
+class ModMuxAberrationCorrectionSMF:
+    """Aberration correction for single-mode fibre (SMF) using a power meter.
 
+    Maximizes coupled power (and optional donut-centering SNR) on a ModMux SLM.
+    The SLM, Zernike engine, and power meter are passed in; this class does not
+    open hardware. Same widget surface as ``ModMuxAberrationCorrectionMMF``
+    (``optimize``, passes, last-result dicts).
+    """
 
-_logger = _build_logger()
-
-
-def _format_log_value(value):
-    """Render one stored field as a single readable log line."""
-    if isinstance(value, np.ndarray):
-        return np.array2string(value, precision=4, suppress_small=True, separator=", ")
-    return value
-
-
-class OptimStop(Exception):
-    pass
-
-class ModMuxAberrationCorrection:
     def __init__(self, slmEgine, zernikeEngine, powermeterEngine, slmWidget = None, zernikeWidget = None, powermeterWidget = None):
         self.slm = slmEgine
         self.z = zernikeEngine
@@ -55,9 +35,14 @@ class ModMuxAberrationCorrection:
         self.slm_delay = 0.200
         self.opti_max_val_search = 5
         self.center_max_val_search = 100
+        self._opti_passes = 1
 
         self._donut_pattern = self._get_donut_pattern()
 
+    def set_opti_passes(self, passes):
+        if passes < 1:
+            raise ValueError(f"passes {passes!r} must be at least 1")
+        self._opti_passes = int(passes)
 
     def _reset_opti_data(self):
         self._optiData = {
@@ -104,6 +89,7 @@ class ModMuxAberrationCorrection:
 
 
     def post_optimization_routine(self):
+        ## Run async is a work around to lunch post_optimization_routine in the different thread (no main)
         self.slmWidget.enable_user_interface(run_async = True)
         self.powermeterWidget.start(run_async = True)
         self.zernikeWidget.enable_user_interface(True, run_async = True)
@@ -128,12 +114,13 @@ class ModMuxAberrationCorrection:
         pols = " then ".join(pol)
         znk_keys = [k for k in keys if k != "center"]
         do_center = "center" in keys
+        n_pass = getattr(self, "_opti_passes", 1)
         if do_center and znk_keys:
-            steps = f"center, then zernike ({', '.join(znk_keys)}), then center again"
+            steps = f"{n_pass} pass(es) of zernike ({', '.join(znk_keys)}) then center"
         elif do_center:
-            steps = "center"
+            steps = f"{n_pass} pass(es) of center"
         elif znk_keys:
-            steps = f"zernike ({', '.join(znk_keys)})"
+            steps = f"{n_pass} pass(es) of zernike ({', '.join(znk_keys)})"
         else:
             steps = "no center and no zernike groups"
         _logger.info("Routine started. Polarizations: %s. For each: %s.", pols, steps)
@@ -159,27 +146,46 @@ class ModMuxAberrationCorrection:
     def _optimize_thread(self, pol, *key):
         self._log_routine_plan(pol, key)
         znk_keys = tuple(k for k in key if k != "center")
+        do_center = "center" in key
 
-        for target_pol in pol:
-            #if center we do centers optimization first
-            if 'center' in key:
-                self._reset_opti_center_data()
-                when = "before zernikes" if znk_keys else ""
-                self._opti_center_thread(target_pol, when=when)
+        for pass_idx in range(self._opti_passes):
+            if self._stop_optimization:
+                break
+            _logger.info("Optimizer: Pass %s/%s", pass_idx + 1, self._opti_passes)
 
-            #use the current tilt bias
-            if target_pol == 'H':
-                tilt_bias = [self.z.tilt_x_h, self.z.tilt_y_h]
-            else:
-                tilt_bias = [self.z.tilt_x_v, self.z.tilt_y_v]
-            
-            self._reset_opti_data()
-            znk_success = self._opti_znks_thread(target_pol, *znk_keys, max_val = self.opti_max_val_search, tilt_bias = tilt_bias)
+            abort_passes = False
+            for target_pol in pol:
+                if self._stop_optimization:
+                    abort_passes = True
+                    break
 
-            #if we had znk to optimize and and user ask for center, lets do the center again
-            if znk_success and 'center' in key:
-                self._reset_opti_center_data()
-                self._opti_center_thread(target_pol, when="after zernikes")
+                if target_pol == 'H':
+                    tilt_bias = [self.z.tilt_x_h, self.z.tilt_y_h]
+                else:
+                    tilt_bias = [self.z.tilt_x_v, self.z.tilt_y_v]
+
+                if znk_keys:
+                    self._reset_opti_data()
+                    znk_success = self._opti_znks_thread(
+                        target_pol, *znk_keys,
+                        max_val=self.opti_max_val_search,
+                        tilt_bias=tilt_bias,
+                    )
+                    if self._stop_optimization or not znk_success:
+                        abort_passes = True
+                        break
+
+                if do_center:
+                    self._reset_opti_center_data()
+                    center_success = self._opti_center_thread(
+                        target_pol, when=f"pass {pass_idx + 1}"
+                    )
+                    if self._stop_optimization or not center_success:
+                        abort_passes = True
+                        break
+
+            if abort_passes:
+                break
 
         self.post_optimization_routine() #Restore widgets to free-run mode
 
@@ -204,6 +210,7 @@ class ModMuxAberrationCorrection:
             tilt_bias = None
 
         x_commit = False
+        success = False
 
         #! Initialize optimization data
         self._optiData['coefs_init'] = x0.copy()
@@ -230,9 +237,11 @@ class ModMuxAberrationCorrection:
             )
 
             x_commit = True
+            success = True
 
         except OptimStop:
             self._optiData['converged'] = False
+            success = False
         
         finally:
 
@@ -253,7 +262,7 @@ class ModMuxAberrationCorrection:
             self._store_znk_last_result(pol)
             self._log_run_summary(self._optiData, "Zernike optimization")
 
-            return True
+        return bool(success) and not self._stop_optimization
 
 
     #Loss function to be send to the optimizer
@@ -395,6 +404,7 @@ class ModMuxAberrationCorrection:
         self._optiCenterData['snr_init'] = snr
 
         x_commit = False
+        success = False
         try:
             res = minimize(
                 self._centering_loss_function, x0,
@@ -404,8 +414,10 @@ class ModMuxAberrationCorrection:
                 options=dict(disp=True, ftol=0.01, xtol=1, direc=np.eye(2)),
             )
             x_commit = True
+            success = True
         except OptimStop:
             self._optiCenterData['converged'] = False
+            success = False
         
         finally:
             if x_commit:
@@ -420,6 +432,8 @@ class ModMuxAberrationCorrection:
             self.slm.save()
             self._store_center_last_result(pol)
             self._log_run_summary(self._optiCenterData, f"Centering {label}")
+
+        return bool(success) and not self._stop_optimization
 
     def _store_znk_last_result(self, pol):
         """Keep this step's coefficients and power, measured against its own first sample."""
@@ -446,6 +460,3 @@ class ModMuxAberrationCorrection:
     @staticmethod
     def _closest_px(x):
         return tuple(np.rint(x).astype(int))
-
-
-

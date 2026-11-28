@@ -16,10 +16,14 @@ OUT_DEFAULT = REPO_ROOT / "docs" / "images" / "gui.png"
 class _FakeOptimizer:
     _thread = None
     _stop_optimization = False
+    _opti_passes = 1
     znk_last_result = {
         "H": {"power": 1.12, "power_improvement": 0.12},
     }
     center_last_result = {}
+
+    def set_opti_passes(self, passes):
+        self._opti_passes = int(passes)
 
     def optimize(self, *_args):
         return None

@@ -1,6 +1,6 @@
 [project]
 name = "AberrationCorrection"
-version = "1.0.0"
+version = "1.1.0"
 description = "ModeLab Zernike aberration correction for a ModMux SLM"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -35,5 +35,7 @@ build-backend = "setuptools.build_meta"
 package-dir = {"AberrationCorrection" = "."}
 packages = [
   "AberrationCorrection",
+  "AberrationCorrection.optimizer",
   "AberrationCorrection.ui",
+  "AberrationCorrection.backends",
 ]

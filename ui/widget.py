@@ -1,18 +1,20 @@
-"""Launch panel for ModMuxAberrationCorrection. The optimizer stays free of Qt."""
+"""Launch panel for SMF/MMF ModMux aberration optimizers. The optimizer stays free of Qt."""
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 
 class OptimizerWidget(QWidget):
-    """Check polarizations and aberration keys, then start or stop a run."""
+    """Check polarizations and aberration keys, set passes, then start or stop a run."""
 
     def __init__(self, optimizer, aberration_keys, parent=None):
         super().__init__(parent)
@@ -28,7 +30,7 @@ class OptimizerWidget(QWidget):
 
     def _buildUI(self):
         self.setWindowTitle("Aberration optimization")
-        self.resize(250, 400)
+        self.resize(250, 440)
 
         pol_box = QGroupBox("Polarization")
         pol_layout = QVBoxLayout(pol_box)
@@ -49,6 +51,15 @@ class OptimizerWidget(QWidget):
         self._center = QCheckBox("Centering")
         ab_layout.addWidget(self._center)
 
+        pass_row = QHBoxLayout()
+        pass_row.addWidget(QLabel("Passes"))
+        self._passes = QSpinBox()
+        self._passes.setRange(1, 100)
+        self._passes.setValue(int(getattr(self._optimizer, "_opti_passes", 1) or 1))
+        self._passes.setToolTip("Outer znk → center cycles per polarization.")
+        pass_row.addWidget(self._passes)
+        pass_row.addStretch(1)
+
         self._button = QPushButton("Start optimization")
         self._button.clicked.connect(self._on_button)
         self._info = QLabel("State: idle")
@@ -57,6 +68,7 @@ class OptimizerWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(pol_box)
         layout.addWidget(ab_box)
+        layout.addLayout(pass_row)
         layout.addWidget(self._button)
         layout.addWidget(self._info)
 
@@ -87,6 +99,11 @@ class OptimizerWidget(QWidget):
         keys = [key for key, box in self._aberrations if box.isChecked()]
         if self._center.isChecked():
             keys.append("center")
+
+        set_passes = getattr(self._optimizer, "set_opti_passes", None)
+        if callable(set_passes):
+            set_passes(int(self._passes.value()))
+
         self._optimizer.optimize(pol, keys)
 
     def _refresh(self):
@@ -95,6 +112,7 @@ class OptimizerWidget(QWidget):
             self._button.setText("Stop")
         else:
             self._button.setText("Start optimization")
+        self._passes.setEnabled(not running)
         self._info.setText(self._info_text(running))
 
     def _info_text(self, running):

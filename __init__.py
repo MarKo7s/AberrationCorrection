@@ -7,9 +7,13 @@ try:
 except PackageNotFoundError:
     __version__ = "1.0.0"
 
-from .optimizer import ModMuxAberrationCorrection
+from .optimizer import ModMuxAberrationCorrectionSMF, ModMuxAberrationCorrectionMMF
+from .backends import pm, pmDhSNR
 
 __all__ = [
-    "ModMuxAberrationCorrection",
+    "ModMuxAberrationCorrectionSMF",
+    "ModMuxAberrationCorrectionMMF",
+    "pm",
+    "pmDhSNR",
     "__version__",
 ]

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0] - 2026-11-28
+
+- Rename `ModMuxAberrationCorrection` → `ModMuxAberrationCorrectionSMF` (power-meter / single-mode fibre).
+- Add `ModMuxAberrationCorrectionMMF` (DigHolo SNR) and `backends.pm` / `pmDhSNR`.
+- Split optimizers into `optimizer/` package (`smf.py`, `mmf.py`, shared `_common.py`).
+- Multi-pass `znk → center` loop with early exit on stop/failure; `OptimizerWidget` passes spinbox.
+- MMF Powell tolerances: shared `ftol`, separate `xtol` for Zernike vs center; optimize raw SNR (no power-ratio reference).
+
 ## [1.0.0] - 2026-09-28
 
 - Powell search of Zernike aberration groups, with an optional centering step.
